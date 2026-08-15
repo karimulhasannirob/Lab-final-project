@@ -1,0 +1,230 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#define MAX_BUSES     10
+#define MAX_NAME      30
+#define MAX_SEATS     5
+#define MAX_STOPNAME  30
+
+typedef struct StopNode {
+    char stopName[MAX_STOPNAME];
+    struct StopNode *next;
+} StopNode;
+
+typedef struct {
+    char routeName[MAX_NAME];
+    int departureMinutes;
+    int capacity;
+    char passengerQueue[MAX_SEATS][MAX_NAME];
+    int qFront, qRear;
+    StopNode *stops;
+} Bus;
+
+Bus buses[MAX_BUSES];
+int busCount = 0;
+
+int bookingStack[MAX_BUSES * MAX_SEATS];
+int bookingTop = -1;
+
+void addStop(Bus *b, char name[]) {
+    StopNode *newNode = (StopNode *)malloc(sizeof(StopNode));
+    strcpy(newNode->stopName, name);
+    newNode->next = NULL;
+
+    if (b->stops == NULL) {
+        b->stops = newNode;
+        return;
+    }
+    StopNode *temp = b->stops;
+    while (temp->next != NULL) temp = temp->next;
+    temp->next = newNode;
+}
+
+void printStops(Bus *b) {
+    StopNode *temp = b->stops;
+    printf("   Stops: ");
+    while (temp != NULL) {
+        printf("%s", temp->stopName);
+        if (temp->next != NULL) printf(" -> ");
+        temp = temp->next;
+    }
+    printf("\n");
+}
+
+int toMinutes(int hh, int mm) {
+    return hh * 60 + mm;
+}
+
+void sortBusesByTime() {
+    for (int i = 0; i < busCount - 1; i++) {
+        for (int j = 0; j < busCount - 1 - i; j++) {
+            if (buses[j].departureMinutes > buses[j + 1].departureMinutes) {
+                Bus temp = buses[j];
+                buses[j] = buses[j + 1];
+                buses[j + 1] = temp;
+            }
+        }
+    }
+}
+
+int binarySearchByTime(int minutes) {
+    int low = 0, high = busCount - 1;
+    while (low <= high) {
+        int mid = (low + high) / 2;
+        if (buses[mid].departureMinutes == minutes) return mid;
+        else if (buses[mid].departureMinutes < minutes) low = mid + 1;
+        else high = mid - 1;
+    }
+    return -1;
+}
+
+void displaySchedule() {
+    printf("\n--- Campus Bus Schedule ---\n");
+    for (int i = 0; i < busCount; i++) {
+        printf("%d. %s | Departs: %02d:%02d | Seats booked: %d/%d\n",
+               i + 1, buses[i].routeName,
+               buses[i].departureMinutes / 60, buses[i].departureMinutes % 60,
+               buses[i].qRear - buses[i].qFront, buses[i].capacity);
+        printStops(&buses[i]);
+    }
+}
+
+void bookSeat(int busIndex, char passengerName[]) {
+    Bus *b = &buses[busIndex];
+    if (b->qRear >= b->capacity) {
+        printf("Sorry, %s is full.\n", b->routeName);
+        return;
+    }
+    strcpy(b->passengerQueue[b->qRear], passengerName);
+    b->qRear++;
+    bookingStack[++bookingTop] = busIndex;
+    printf("Seat booked for %s on %s.\n", passengerName, b->routeName);
+}
+
+void boardPassengers(int busIndex) {
+    Bus *b = &buses[busIndex];
+    printf("\nBoarding %s (Departure %02d:%02d):\n",
+           b->routeName, b->departureMinutes / 60, b->departureMinutes % 60);
+
+    if (b->qFront == b->qRear) {
+        printf("  No passengers waiting.\n");
+        return;
+    }
+    int seat = 1;
+    while (b->qFront < b->qRear) {
+        printf("  Seat %d: %s\n", seat++, b->passengerQueue[b->qFront]);
+        b->qFront++;
+    }
+}
+
+void undoLastBooking() {
+    if (bookingTop == -1) {
+        printf("No bookings to undo.\n");
+        return;
+    }
+    int busIndex = bookingStack[bookingTop--];
+    Bus *b = &buses[busIndex];
+
+    if (b->qRear > b->qFront) {
+        b->qRear--;
+        printf("Removed last booking (%s) from %s.\n",
+               b->passengerQueue[b->qRear], b->routeName);
+    } else {
+        printf("That booking has already boarded, cannot undo.\n");
+    }
+}
+
+int main() {
+    strcpy(buses[busCount].routeName, "Gate-Library-Hostel");
+    buses[busCount].departureMinutes = toMinutes(9, 30);
+    buses[busCount].capacity = MAX_SEATS;
+    buses[busCount].qFront = buses[busCount].qRear = 0;
+    buses[busCount].stops = NULL;
+    addStop(&buses[busCount], "Main_Gate");
+    addStop(&buses[busCount], "Library");
+    addStop(&buses[busCount], "Hostel");
+    busCount++;
+
+    strcpy(buses[busCount].routeName, "Gate-CSE-Ground");
+    buses[busCount].departureMinutes = toMinutes(8, 0);
+    buses[busCount].capacity = MAX_SEATS;
+    buses[busCount].qFront = buses[busCount].qRear = 0;
+    buses[busCount].stops = NULL;
+    addStop(&buses[busCount], "Main_Gate");
+    addStop(&buses[busCount], "CSE_Building");
+    addStop(&buses[busCount], "Ground");
+    busCount++;
+
+    strcpy(buses[busCount].routeName, "Admin-Canteen-Gate");
+    buses[busCount].departureMinutes = toMinutes(13, 15);
+    buses[busCount].capacity = MAX_SEATS;
+    buses[busCount].qFront = buses[busCount].qRear = 0;
+    buses[busCount].stops = NULL;
+    addStop(&buses[busCount], "Admin_Office");
+    addStop(&buses[busCount], "Canteen");
+    addStop(&buses[busCount], "Main_Gate");
+    busCount++;
+
+    sortBusesByTime();
+
+    int choice;
+    char name[MAX_NAME];
+    int hh, mm, idx;
+
+    do {
+        printf("\n===== CAMPUS BUS SCHEDULE =====\n");
+        printf("1. Display schedule\n");
+        printf("2. Search bus by departure time\n");
+        printf("3. Book a seat\n");
+        printf("4. Board passengers\n");
+        printf("5. Undo last booking\n");
+        printf("6. Exit\n");
+        printf("Enter choice: ");
+        scanf("%d", &choice);
+
+        switch (choice) {
+            case 1:
+                displaySchedule();
+                break;
+            case 2:
+                printf("Enter time (HH MM): ");
+                scanf("%d %d", &hh, &mm);
+                idx = binarySearchByTime(toMinutes(hh, mm));
+                if (idx == -1) printf("No bus departs at that exact time.\n");
+                else {
+                    printf("Found: %s\n", buses[idx].routeName);
+                    printStops(&buses[idx]);
+                }
+                break;
+            case 3:
+                displaySchedule();
+                printf("Enter bus number to book: ");
+                scanf("%d", &idx);
+                idx--;
+                if (idx < 0 || idx >= busCount) { printf("Invalid bus.\n"); break; }
+                printf("Enter passenger name: ");
+                scanf("%s", name);
+                bookSeat(idx, name);
+                break;
+            case 4:
+                displaySchedule();
+                printf("Enter bus number to board: ");
+                scanf("%d", &idx);
+                idx--;
+                if (idx < 0 || idx >= busCount) { printf("Invalid bus.\n"); break; }
+                boardPassengers(idx);
+                break;
+            case 5:
+                undoLastBooking();
+                break;
+            case 6:
+                printf("Exiting. Have a good day!\n");
+                break;
+            default:
+                printf("Invalid choice, try again.\n");
+        }
+    } while (choice != 6);
+
+    return 0;
+}
